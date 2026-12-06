@@ -26,6 +26,13 @@ interval:
       - script.execute: request_data
 
 globals:
+  # The levels of this heater in % of its maximum power, level 0 first (off).
+  # Ten equal steps. Shared building blocks such as alternating (PWM) in
+  # CZYK-Solutions/heater-control read them; see its docs/contract.md.
+  - id: heater_levels
+    type: std::vector<float>
+    restore_value: no
+    initial_value: '{0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100}'
   - id: heater_power
     type: int
     restore_value: no
