@@ -230,6 +230,8 @@ script:
                 }
             - script.execute: heater_turn_on
             - script.execute: set_heater_mode_power
+            # Let the mode write finish before the setpoint write.
+            - script.wait: set_heater_mode_power
             - lambda: |-
                 id(heater_power) = percentage;
 
@@ -251,6 +253,8 @@ script:
           then:
           - script.execute: heater_turn_on
           - script.execute: set_heater_mode_temperature
+          # Let the mode write finish before the setpoint write.
+          - script.wait: set_heater_mode_temperature
           - lambda: |-
               int temp_int = static_cast<int>(roundf(temperature));
               id(heater_temperature) = temp_int;
