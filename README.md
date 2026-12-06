@@ -90,6 +90,18 @@ You may further automate and customize the heater using available scripts accord
 | `heater_set_temperature` | Set target temperature (°C, 8.0–36.0)       | `temperature` _(float)_   |
 
 
+What each script sends to the heater:
+
+```mermaid
+flowchart LR
+  on["heater_turn_on"] --> b1["BLE: power on<br/>only when it is off"]
+  off["heater_turn_off"] --> b2["BLE: power off<br/>only when it is on"]
+  p["heater_set_power(34)"] --> p1["turn on,<br/>mode Power"] --> p2["level round(34 / 10) = 3"] --> b3["BLE: target 3<br/>only on a change"]
+  p -. "0 %" .-> off
+  t["heater_set_temperature(19.6)"] --> t1["turn on,<br/>mode Temperature"] --> t2["20 °C, kept within 8-36"] --> b4["BLE: target 20<br/>only on a change"]
+  poll["every 5 s"] --> b5["BLE: ask for status"] --> sens["Sensors: room and burner<br/>temperature, level, voltage, error"]
+```
+
 These four scripts are the heater contract of
 [heater-control](https://github.com/CZYK-Solutions/heater-control/blob/main/docs/contract.md).
 Anything that speaks that contract can drive this heater.
