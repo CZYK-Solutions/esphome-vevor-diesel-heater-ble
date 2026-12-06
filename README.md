@@ -94,6 +94,10 @@ These four scripts are the heater contract of
 [heater-control](https://github.com/CZYK-Solutions/heater-control/blob/main/docs/contract.md).
 Anything that speaks that contract can drive this heater.
 
+The driver also states its levels in the global `heater_levels`: 0 (off), then 10 to 100 %
+in ten equal steps. Alternating (PWM) from heater-control uses them to switch between two
+neighbouring levels, so the heater can average 34 % with levels 3 and 4.
+
 ## Related
 
 - [esphome-diesel-heater-climate](https://github.com/CZYK-Solutions/esphome-diesel-heater-climate):
