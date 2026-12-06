@@ -90,6 +90,18 @@ You may further automate and customize the heater using available scripts accord
 | `heater_set_temperature` | Set target temperature (°C, 8.0–36.0)       | `temperature` _(float)_   |
 
 
+These four scripts are the heater contract of
+[heater-control](https://github.com/CZYK-Solutions/heater-control/blob/main/docs/contract.md).
+Anything that speaks that contract can drive this heater.
+
+## Related
+
+- [esphome-diesel-heater-climate](https://github.com/CZYK-Solutions/esphome-diesel-heater-climate):
+  this driver with a thermostat on top, ready to use as a climate card in Home Assistant.
+- [heater-control](https://github.com/CZYK-Solutions/heater-control): the generic thermostat
+  and the contract, for any heater.
+- [Heater control: one layer for any heater](https://solutions.czyk.nl/projects/heater-control/): how the pieces fit, on CZYK. Solutions.
+
 ## Limitations
 
 > [!IMPORTANT]
