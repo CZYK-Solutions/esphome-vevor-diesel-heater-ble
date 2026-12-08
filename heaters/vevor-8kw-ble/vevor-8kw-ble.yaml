@@ -151,7 +151,30 @@ sensor:
         float room_temperature = (int16_t)(((uint8_t)x[16] << 8) | x[15]);
         
         id(heater_room_temperature).publish_state(room_temperature);
-        id(heater_burner_error_code).publish_state(std::to_string(x[17]));
+        // Error code. The status header says where it is (AirHeaterBLE app, as
+        // documented by Spettacolo83/homeassistant-diesel-heater, docs/protocols):
+        // AA 66: byte 17, the top two bits name a fault family, the code is the rest.
+        // AA 55: byte 4.
+        const bool aa66 = x[1] == 0x66;
+        const int error_code = aa66 ? (x[17] & 0x3F) : x[4];
+        id(heater_burner_error_code).publish_state(std::to_string(error_code));
+        static const char* const aa66_errors[] = {
+          "No error", "Supply voltage", "Low battery", "Glow plug", "Fuel pump",
+          "Overheating", "Fan", "Intake air sensor", "Out of fuel or flame out",
+          "Overheat sensor", "Second start failed", "CO alarm"
+        };
+        static const char* const aa55_errors[] = {
+          "No error", "Start failed", "Out of fuel", "Supply voltage", "Outlet sensor",
+          "Inlet sensor", "Fuel pump", "Fan", "Glow plug", "Overheating",
+          "Overheat sensor", "CO alarm"
+        };
+        std::string error_text = "Unknown error " + std::to_string(error_code);
+        if (error_code >= 0 && error_code <= 11) {
+          error_text = aa66 ? aa66_errors[error_code] : aa55_errors[error_code];
+        }
+        if (id(heater_burner_error).state != error_text) {
+          id(heater_burner_error).publish_state(error_text);
+        }
       
         if(!id(heater_burner_state).state){
           id(heater_control_target_temperature).publish_state(NAN);
