@@ -1,0 +1,151 @@
+# Thermal guard
+#
+# The heater cuts out by itself with error 5 (overheating) when its burner
+# reaches about 280 °C. A cold start on 100 % gets there within minutes. Above
+# the start temperature the guard caps the power, sliding down to the hard
+# power at the hard temperature, so the heater never reaches its own limit. The
+# cap rises slowly again once the burner cools (6 % per minute), so it does not
+# bounce straight back to 100 %, and is released at once when the burner is
+# well below the start (or the heater was off in between).
+#
+# It lives in the driver, so every controller on top is protected:
+# - heater_set_power never sends more than the cap (rounded down to a level);
+# - in Power mode a level above the cap is lowered, also one chosen on the
+#   panel. In Temperature mode the heater picks its own level; the guard cannot
+#   cap that.
+# - heater_power_available reports the cap, so a controller stops its integral
+#   from winding up (see docs/contract.md in heater-control).
+#
+# The entity names keep the "Climate Thermal Guard" names it had in the setup
+# it came from, so existing installs keep their entity ids and settings.
+
+number:
+  - id: thermal_guard_start_temperature
+    name: "Climate Thermal Guard Start"
+    platform: template
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer-alert"
+    entity_category: config
+    min_value: 150
+    max_value: 300
+    step: 5
+    optimistic: true
+    restore_value: yes
+    initial_value: '260'
+    mode: BOX
+  - id: thermal_guard_hard_temperature
+    name: "Climate Thermal Guard Hard"
+    platform: template
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer-high"
+    entity_category: config
+    min_value: 150
+    max_value: 300
+    step: 5
+    optimistic: true
+    restore_value: yes
+    initial_value: '270'
+    mode: BOX
+  - id: thermal_guard_hard_power
+    name: "Climate Thermal Guard Hard Power"
+    platform: template
+    unit_of_measurement: "%"
+    icon: "mdi:speedometer-slow"
+    entity_category: config
+    min_value: 10
+    max_value: 100
+    step: 10
+    optimistic: true
+    restore_value: yes
+    initial_value: '50'
+    mode: BOX
+
+globals:
+  # What the burner allows now, in %. 100: no cap.
+  - id: thermal_guard_cap
+    type: float
+    restore_value: no
+    initial_value: '100'
+
+interval:
+  - interval: 5s
+    then:
+      - script.execute: thermal_guard_update
+
+script:
+  # Every 5 s: works out the cap from the burner temperature, reports it, and
+  # lowers a level above it while the heater runs in Power mode.
+  - id: thermal_guard_update
+    then:
+      - lambda: |-
+          const float burner = id(heater_burner_temperature).state;
+          const float start = id(thermal_guard_start_temperature).state;
+          float hard = id(thermal_guard_hard_temperature).state;
+          const float hard_power = id(thermal_guard_hard_power).state;
+          if (hard <= start) hard = start + 1.0f;
+
+          float allowed = 100.0f;
+          if (!isnan(burner) && burner >= hard) {
+            allowed = hard_power;
+          } else if (!isnan(burner) && burner > start) {
+            allowed = 100.0f - (burner - start) / (hard - start) * (100.0f - hard_power);
+          }
+
+          // Down at once, up by 0.5 % per tick (6 % per minute).
+          float cap = id(thermal_guard_cap);
+          if (isnan(burner) || burner < start - 30.0f) {
+            cap = 100.0f;
+          } else if (allowed < cap) {
+            if (cap >= 100.0f) {
+              ESP_LOGW("ThermalGuard", "Burner at %.0f°C, limiting power to %.0f%%", burner, allowed);
+            }
+            cap = allowed;
+          } else {
+            cap = fminf(allowed, cap + 0.5f);
+          }
+          id(thermal_guard_cap) = cap;
+
+          if (cap < 100.0f) {
+            id(thermal_guard_cap_sensor).publish_state(cap);
+          } else if (!isnan(id(thermal_guard_cap_sensor).state)) {
+            id(thermal_guard_cap_sensor).publish_state(NAN);
+          }
+          if (id(heater_power_available).state != cap) {
+            id(heater_power_available).publish_state(cap);
+          }
+
+          // In Power mode the setpoint is the level (1-10): lower it to the cap.
+          if (!id(heater_burner_state).state || id(heater_target_mode).state != "Power") return;
+          const int capped = std::max(1, (int) floorf(cap / 10.0f));
+          if (id(heater_setpoint) > capped) {
+            ESP_LOGW("ThermalGuard", "Burner at %.0f°C: level %d -> %d", burner, id(heater_setpoint), capped);
+            id(heater_set_target_value).execute(capped);
+          }
+
+  # For a controller that wants the cap applied to its own number first.
+  # Only clamps; the cap itself moves in thermal_guard_update.
+  - id: thermal_guard_apply
+    parameters:
+      power: float&
+    then:
+      - lambda: |-
+          if (power > id(thermal_guard_cap)) power = id(thermal_guard_cap);
+
+sensor:
+  - id: thermal_guard_cap_sensor
+    name: "Climate Thermal Guard Cap"
+    platform: template
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    icon: "mdi:thermometer-alert"
+    entity_category: diagnostic
+    update_interval: never
+  # Report for heater-control: what the heater can deliver now, in %.
+  - id: heater_power_available
+    name: "Heater Power Available"
+    platform: template
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    icon: "mdi:speedometer"
+    entity_category: diagnostic
+    update_interval: never

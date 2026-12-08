@@ -110,6 +110,36 @@ The driver also states its levels in the global `heater_levels`: 0 (off), then 1
 in ten equal steps. Alternating (PWM) from heater-control uses them to switch between two
 neighbouring levels, so the heater can average 34 % with levels 3 and 4.
 
+## Thermal guard
+
+The heater cuts out by itself with error 5 (overheating) when its burner reaches about
+280 °C; a cold start on 100 % gets there within minutes. The driver guards against that, so
+every controller on top is protected:
+
+```mermaid
+flowchart TD
+  b["every 5 s:<br/>burner temperature"] --> c{"above<br/>Guard Start?"}
+  c -- no --> free["cap rises 6 %/min<br/>back to 100 %"]
+  c -- yes --> cap["cap slides from 100 %<br/>to Hard Power at Guard Hard"]
+  cap --> sp["heater_set_power:<br/>never above the cap"]
+  cap --> lvl["Power mode: a level<br/>above the cap is lowered"]
+  cap --> rep["heater_power_available<br/>= the cap"]
+  free --> rep
+```
+
+| Entity | Default | What |
+| --- | --- | --- |
+| Climate Thermal Guard Start | 260 °C | above this the cap goes down |
+| Climate Thermal Guard Hard | 270 °C | at this the cap is Hard Power |
+| Climate Thermal Guard Hard Power | 50 % | the cap at Guard Hard and above |
+| Climate Thermal Guard Cap | | the cap now; unknown while there is none |
+| Heater Power Available | | what the heater can deliver now, in %: the cap, 100 without one |
+
+In Temperature mode the heater picks its own level, so the guard cannot cap it there. The
+sensor `heater_power_available` is a report of the heater-control contract: its PI stops the
+integral from growing while its request reaches it, so the room does not overshoot once the
+burner has cooled.
+
 ## Related
 
 - [esphome-diesel-heater-climate](https://github.com/CZYK-Solutions/esphome-diesel-heater-climate):
