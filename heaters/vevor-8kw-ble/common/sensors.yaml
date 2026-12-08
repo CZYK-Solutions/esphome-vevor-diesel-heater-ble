@@ -31,6 +31,12 @@ text_sensor:
     icon: "mdi:alert"
     entity_category: diagnostic
 
+  - platform: template
+    name: "Heater Burner Error"
+    id: heater_burner_error
+    icon: "mdi:alert"
+    entity_category: diagnostic
+
 sensor:
   - platform: template
     name: "Heater Target Power"

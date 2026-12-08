@@ -53,6 +53,7 @@ It also includes diesel-related sensors for estimated flow rate and cumulative c
 - `Heater Burner Altitude`
 - `Heater Speed`
 - `Heater Burner Error Code`
+- `Heater Burner Error`: the error code in words
 - `Heater Diesel Flow Rate`
 - `Diesel Consumption`
 
