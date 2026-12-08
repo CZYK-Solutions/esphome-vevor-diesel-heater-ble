@@ -3,3 +3,4 @@ packages:
   sensors: !include common/sensors.yaml
   controls: !include common/controls.yaml
   diesel: !include common/diesel.yaml
+  thermal_guard: !include common/thermal_guard.yaml

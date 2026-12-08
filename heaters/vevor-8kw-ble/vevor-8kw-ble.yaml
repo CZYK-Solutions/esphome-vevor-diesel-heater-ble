@@ -236,6 +236,14 @@ script:
                 id(heater_power) = percentage;
 
                 int level = static_cast<int>(roundf(percentage / 10.0f));
+                // Thermal guard: never above the cap, rounded down to a level.
+                const float cap = id(thermal_guard_cap);
+                // Clamp the rounded level: 75 % with a 75 % cap rounds to level 8.
+                const int max_level = std::max(1, static_cast<int>(floorf(cap / 10.0f)));
+                if (level > max_level) {
+                  level = max_level;
+                  ESP_LOGI("Vevor_8kW_BLE", "Thermal guard: %d%% capped to level %d", percentage, level);
+                }
                 if (level < 0) level = 0;
                 if (level > 10) level = 10;
 
