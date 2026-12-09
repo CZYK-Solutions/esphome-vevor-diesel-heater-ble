@@ -134,7 +134,7 @@ flowchart TD
 | Climate Thermal Guard Hard | 270 °C | at this the cap is Hard Power |
 | Climate Thermal Guard Hard Power | 50 % | the cap at Guard Hard and above |
 | Climate Thermal Guard Cap | | the cap now; unknown while there is none |
-| Heater Power Available | | what the heater can deliver now, in %: the cap, 100 without one |
+| Heater Power Available | | what the heater can deliver now, in %: the cap, 100 without one, 0 during self-test and ignition (the heater ignites on its highest level whatever is asked) |
 
 In Temperature mode the heater picks its own level, so the guard cannot cap it there. The
 sensor `heater_power_available` is a report of the heater-control contract: its PI stops the
