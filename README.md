@@ -36,6 +36,34 @@ Flash the device. It should connect to your heater and start reporting in Home A
 
 For the Vevor 8kW heater profile, estimated diesel flow and total consumption are included by default as a bonus.
 
+### With a thermostat: heater-control.yaml
+
+For a climate card in Home Assistant, add this driver to
+[esphome-diesel-heater-climate](https://github.com/CZYK-Solutions/esphome-diesel-heater-climate),
+with `heater-control.yaml` next to `esphome.yaml`:
+
+```yaml
+substitutions:
+  mac_address: "AA:BB:CC:DD:EE:FF"
+  # The driver comes from this package, not the dummy of the climate package.
+  driver: none
+
+packages:
+  climate:
+    url: https://github.com/CZYK-Solutions/esphome-diesel-heater-climate
+    files: [esphome.yaml]
+  heater:
+    url: https://github.com/CZYK-Solutions/esphome-vevor-diesel-heater-ble
+    files: [esphome.yaml, heater-control.yaml]
+    ref: release/v0
+```
+
+`heater-control.yaml` holds everything about the Vevor that the thermostat needs, so the
+climate package stays heater-agnostic: the heater's own room sensor as the thermostat's
+fallback, the driver's controls hidden behind the climate card, and the diesel sensors
+`diesel_flow_rate` and `diesel_consumption` of the climate package. Leave it out when you use
+the driver on its own.
+
 ## What the package includes
 
 The package defined in `esphome.yaml` sets several Controls, Sensors and Diagnostics entities to monitor and control the 
@@ -144,7 +172,8 @@ burner has cooled.
 ## Related
 
 - [esphome-diesel-heater-climate](https://github.com/CZYK-Solutions/esphome-diesel-heater-climate):
-  this driver with a thermostat on top, ready to use as a climate card in Home Assistant.
+  a thermostat on top of this driver (with `heater-control.yaml`), ready to use as a climate
+  card in Home Assistant.
 - [heater-control](https://github.com/CZYK-Solutions/heater-control): the generic thermostat
   and the contract, for any heater.
 - [Heater control: one layer for any heater](https://solutions.czyk.nl/projects/heater-control/): how the pieces fit, on CZYK. Solutions.
