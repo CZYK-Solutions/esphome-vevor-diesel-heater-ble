@@ -15,10 +15,16 @@ ble_client:
     id: heater_ble
     on_connect:
       then:
-        - logger.log: "🔗 Connected to heater"
+        - logger.log:
+            tag: vevor
+            level: INFO
+            format: "BLE connected"
     on_disconnect:
       then:
-        - logger.log: "🔗 Disconnected from heater"
+        - logger.log:
+            tag: vevor
+            level: WARN
+            format: "BLE disconnected"
 
 interval:
   - interval: 5s
@@ -78,15 +84,15 @@ sensor:
       if (x[0] == 170) {
 
         if (current_compare != prev_compare) {
-          ESP_LOGD(
-            "Vevor_8kW_BLE", 
-            "Power: %d | Status: %d | Mode: %d | SP: %3d | Speed: %2d | BT: %3d | RT: %2d | Err: %2d",
+          ESP_LOGV(
+            "vevor",
+            "Frame: power: %d | Status: %d | Mode: %d | SP: %3d | Speed: %2d | BT: %3d | RT: %2d | Err: %2d",
             x[3],        x[5],        x[8],      x[9],     x[10],       x[13],    x[15],    x[17]
           );
       
-          ESP_LOGD(
-            "Vevor_8kW_BLE", 
-            "Head:%03d|?:%03d|?:%d|?:%d|BT_M:%d|RT_M:%d|?:%d|?:%03d",
+          ESP_LOGV(
+            "vevor",
+            "Frame: head:%03d|?:%03d|?:%d|?:%d|BT_M:%d|RT_M:%d|?:%d|?:%03d",
             x[0],      x[1],  x[2],x[4],x[14],   x[16], x[18],x[19]
           );
       
@@ -104,60 +110,85 @@ sensor:
           prev_compare = current_compare;
         }
       
-        id(heater_burner_state).publish_state(x[3] > 0);
-      
-        // Set States
-        if (x[5] < sizeof(states)/sizeof(states[0])) {
-          id(heater_burner_status).publish_state(states[x[5]]);
+        // Publish only what changed: Home Assistant and the log then show a
+        // change, not the same values every 5 s.
+        auto pub = [](sensor::Sensor *s, float v) {
+          if (s->has_state() && ((std::isnan(s->state) && std::isnan(v)) || s->state == v)) return;
+          s->publish_state(v);
+        };
+        auto pub_number = [](number::Number *n, float v) {
+          if (n->has_state() && ((std::isnan(n->state) && std::isnan(v)) || n->state == v)) return;
+          n->publish_state(v);
+        };
+        auto pub_text = [](text_sensor::TextSensor *t, const std::string &v) {
+          if (t->has_state() && t->state == v) return;
+          t->publish_state(v);
+        };
+
+        const bool running = x[3] > 0;
+        id(heater_burner_state).publish_state(running);  // a binary sensor sends only changes
+
+        std::string status = id(heater_burner_status).state;
+        if (x[5] < sizeof(states) / sizeof(states[0])) {
+          status = states[x[5]];
         } else {
-          ESP_LOGE("Vevor_8kW_BLE", "Received state does not match known possible states: %02d", x[5]);
+          ESP_LOGE("vevor", "Unknown status %d", x[5]);
+        }
+        if (status != id(heater_burner_status).state) {
+          ESP_LOGI("vevor", "Status: %s", status.c_str());
+          pub_text(id(heater_burner_status), status);
         }
 
-        id(heater_burner_altitude).publish_state(((x[7])<<8)|x[6]);
-      
-        // Set mode string in a separate variable
-        const char* mode_str = (x[8] == 2) ? "Temperature" : "Power";
-
+        const bool temperature_mode = x[8] == 2;
+        const char* mode_str = temperature_mode ? "Temperature" : "Power";
         if (id(heater_control_mode).current_option() != mode_str) {
           id(heater_control_mode).publish_state(mode_str);
         }
+        pub_text(id(heater_target_mode), mode_str);
 
-        id(heater_target_mode).publish_state(mode_str);
-        
-        if (std::strcmp(mode_str, "Temperature") == 0) {
-          id(heater_control_target_power).publish_state(NAN);
-      
-          float target_value = x[9];
-      
-          if (target_value >= 0 && target_value <= 36) {
-            id(heater_control_target_temperature).publish_state((float)target_value);
-          }
-
-          id(heater_target_temperature).publish_state((int)target_value);
-          id(heater_target_power).publish_state(NAN);
-        } 
-        else {
-          id(heater_control_target_temperature).publish_state(NAN);
-          id(heater_control_target_power).publish_state((float)x[9] * 10);
-      
-          id(heater_target_temperature).publish_state(NAN);
-          id(heater_target_power).publish_state(x[9] * 10);
+        float control_temperature = NAN, control_power = NAN, target_temperature = NAN, target_power = NAN;
+        if (temperature_mode) {
+          control_temperature = (x[9] <= 36) ? (float) x[9] : id(heater_control_target_temperature).state;
+          target_temperature = x[9];
+        } else {
+          control_power = x[9] * 10.0f;
+          target_power = x[9] * 10.0f;
         }
-      
-        id(heater_speed).publish_state(std::to_string((int)x[10] + 1));
-        id(heater_battery_voltage).publish_state((((x[12])<<8)|x[11]) / 10.0);
-        id(heater_burner_temperature).publish_state((int16_t)(((uint8_t)x[14])<<8)|x[13]);
-        
-        float room_temperature = (int16_t)(((uint8_t)x[16] << 8) | x[15]);
-        
-        id(heater_room_temperature).publish_state(room_temperature);
+        float altitude = ((x[7]) << 8) | x[6];
+        float voltage = (((x[12]) << 8) | x[11]) / 10.0f;
+        std::string speed = std::to_string((int) x[10] + 1);
+
+        if (!running) {
+          control_temperature = NAN;
+          control_power = NAN;
+          altitude = NAN;
+          voltage = NAN;
+          target_power = NAN;
+          target_temperature = NAN;
+        }
+        if (status == "Shutting down" || status == "Self test running") {
+          speed = "0";
+        } else if (status == "Idle") {
+          speed = "0";
+          target_power = 0;
+        }
+
+        pub_number(id(heater_control_target_temperature), control_temperature);
+        pub_number(id(heater_control_target_power), control_power);
+        pub(id(heater_target_temperature), target_temperature);
+        pub(id(heater_target_power), target_power);
+        pub(id(heater_burner_altitude), altitude);
+        pub(id(heater_battery_voltage), voltage);
+        pub_text(id(heater_speed), speed);
+        pub(id(heater_burner_temperature), (int16_t) ((((uint8_t) x[14]) << 8) | x[13]));
+        pub(id(heater_room_temperature), (int16_t) ((((uint8_t) x[16]) << 8) | x[15]));
+
         // Error code. The status header says where it is (AirHeaterBLE app, as
         // documented by Spettacolo83/homeassistant-diesel-heater, docs/protocols):
         // AA 66: byte 17, the top two bits name a fault family, the code is the rest.
         // AA 55: byte 4.
         const bool aa66 = x[1] == 0x66;
         const int error_code = aa66 ? (x[17] & 0x3F) : x[4];
-        id(heater_burner_error_code).publish_state(std::to_string(error_code));
         static const char* const aa66_errors[] = {
           "No error", "Supply voltage", "Low battery", "Glow plug", "Fuel pump",
           "Overheating", "Fan", "Intake air sensor", "Out of fuel or flame out",
@@ -172,32 +203,16 @@ sensor:
         if (error_code >= 0 && error_code <= 11) {
           error_text = aa66 ? aa66_errors[error_code] : aa55_errors[error_code];
         }
-        if (id(heater_burner_error).state != error_text) {
-          id(heater_burner_error).publish_state(error_text);
+        const std::string error_str = std::to_string(error_code);
+        if (id(heater_burner_error_code).state != error_str) {
+          if (error_code != 0) {
+            ESP_LOGW("vevor", "Error %d: %s", error_code, error_text.c_str());
+          } else if (id(heater_burner_error_code).has_state()) {
+            ESP_LOGI("vevor", "Error cleared");
+          }
         }
-      
-        if(!id(heater_burner_state).state){
-          id(heater_control_target_temperature).publish_state(NAN);
-          id(heater_control_target_power).publish_state(NAN);
-          
-          id(heater_burner_altitude).publish_state(NAN);
-          id(heater_battery_voltage).publish_state(NAN);
-          id(heater_target_power).publish_state(NAN);
-          id(heater_target_temperature).publish_state(NAN);
-        }
-      
-        std::string status = id(heater_burner_status).state;
-      
-        if ("Shutting down" == status) {
-          id(heater_speed).publish_state("0");
-        }
-        else if ("Idle" == status) {
-          id(heater_speed).publish_state("0");
-          id(heater_target_power).publish_state(0);
-        }
-        else if ("Self test running" == status) {
-          id(heater_speed).publish_state("0");
-        }
+        pub_text(id(heater_burner_error_code), error_str);
+        pub_text(id(heater_burner_error), error_text);
       }
       return 0;
 
@@ -212,7 +227,7 @@ script:
               return !id(heater_burner_state).state;
           then:
             - lambda: |-
-                ESP_LOGI("Vevor_8kW_BLE", "Turning Heater On");
+                ESP_LOGI("vevor", "Heater on");
             - ble_client.ble_write:
                 id: heater_ble
                 service_uuid: ${service_uuid}
@@ -230,7 +245,7 @@ script:
               return id(heater_burner_state).state;
           then:
             - lambda: |-
-                ESP_LOGI("Vevor_8kW_BLE", "Turning Heater Off");
+                ESP_LOGI("vevor", "Heater off");
             - ble_client.ble_write:
                 id: heater_ble
                 service_uuid: ${service_uuid}
@@ -249,7 +264,7 @@ script:
           then:
             - lambda: |-
                 if(percentage != id(heater_power)){
-                  ESP_LOGI("Vevor_8kW_BLE", "Setting Heater Power to %d%%", percentage);
+                  ESP_LOGI("vevor", "Power %d%%", percentage);
                 }
             - script.execute: heater_turn_on
             - script.execute: set_heater_mode_power
@@ -265,7 +280,7 @@ script:
                 const int max_level = std::max(1, static_cast<int>(floorf(cap / 10.0f)));
                 if (level > max_level) {
                   level = max_level;
-                  ESP_LOGI("Vevor_8kW_BLE", "Thermal guard: %d%% capped to level %d", percentage, level);
+                  ESP_LOGD("vevor", "Thermal guard: %d%% capped to level %d", percentage, level);
                 }
                 if (level < 0) level = 0;
                 if (level > 10) level = 10;
@@ -290,7 +305,7 @@ script:
               int temp_int = static_cast<int>(roundf(temperature));
               id(heater_temperature) = temp_int;
               
-              ESP_LOGI("Vevor_8kW_BLE", "Setting Heater Temperature to %d°C", temp_int);
+              ESP_LOGI("vevor", "Target %d °C", temp_int);
     
               if (temp_int > 36) temp_int = 36;
               if (temp_int < 8) temp_int = 8;
@@ -316,7 +331,7 @@ script:
             lambda: 'return id(heater_target_mode).state != "Temperature";'
           then:
             - lambda: |-
-                ESP_LOGI("Vevor_8kW_BLE", "Setting Heater Target Mode to Temperature");
+                ESP_LOGI("vevor", "Mode: Temperature");
             - ble_client.ble_write:
                 id: heater_ble
                 service_uuid: ${service_uuid}
@@ -332,7 +347,7 @@ script:
             lambda: 'return id(heater_target_mode).state != "Power";'
           then:
             - lambda: |-
-                ESP_LOGI("Vevor_8kW_BLE", "Setting Heater Target Mode to Power");
+                ESP_LOGI("vevor", "Mode: Power");
             - ble_client.ble_write:
                 id: heater_ble
                 service_uuid: ${service_uuid}
@@ -351,7 +366,7 @@ script:
                 return x != id(heater_setpoint);
           then:
             - lambda: |-
-                ESP_LOGI("Vevor_8kW_BLE", "Setting Heater Setpoint to %d%%", x);
+                ESP_LOGD("vevor", "BLE: setpoint %d", x);
             - ble_client.ble_write:
                 id: heater_ble
                 service_uuid: ${service_uuid}
