@@ -98,7 +98,7 @@ script:
             cap = 100.0f;
           } else if (allowed < cap) {
             if (cap >= 100.0f) {
-              ESP_LOGW("ThermalGuard", "Burner at %.0f°C, limiting power to %.0f%%", burner, allowed);
+              ESP_LOGW("thermal_guard", "Burner at %.0f°C, limiting power to %.0f%%", burner, allowed);
             }
             cap = allowed;
           } else {
@@ -125,7 +125,7 @@ script:
           if (!id(heater_burner_state).state || id(heater_target_mode).state != "Power") return;
           const int capped = std::max(1, (int) floorf(cap / 10.0f));
           if (id(heater_setpoint) > capped) {
-            ESP_LOGW("ThermalGuard", "Burner at %.0f°C: level %d -> %d", burner, id(heater_setpoint), capped);
+            ESP_LOGW("thermal_guard", "Burner at %.0f°C: level %d -> %d", burner, id(heater_setpoint), capped);
             id(heater_set_target_value).execute(capped);
           }
 
